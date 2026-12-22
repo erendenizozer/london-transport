@@ -9,40 +9,44 @@ load_dotenv()
 API_KEY = os.getenv("TFL_API_KEY")
 
 CSV_PATH = "data/tube_status.csv"  # where every run's records get saved
+
 CSV_COLUMNS = ["observed_at", "line_id", "line_name", "severity", "status", "reason"]
 
 url = "https://api.tfl.gov.uk/Line/Mode/tube/Status"
 params = {"app_key": API_KEY}  # passed as params so the key isn't baked into the URL string
 
-try:
-    response = requests.get(url, params=params, timeout=10)
-    response.raise_for_status()
-except requests.exceptions.RequestException as e:
-     print(f"Request failed: {e}")
-     raise
+# EXTRACT
+def fetch_data():
+    try:
+        response = requests.get(url, params=params, timeout=10) # Requesting the data with 10s timeouts
+        response.raise_for_status()
+    except requests.exceptions.RequestException as e:
+        print(f"Request failed: {e}")
+        raise
 
-try:
-    data = response.json()
-    if not isinstance(data,list):
-         raise ValueError("Expected a list of lines from TfL API")
-    if not data:
-         raise ValueError("TfL API returned a empty response")
-except requests.JSONDecodeError as e:
-     print(f"Invalid JSON response {e}")
-     raise
+    try:
+        data = response.json()
+        if not isinstance(data,list):
+            raise ValueError("Expected a list of lines from TfL API")
+        if not data:
+            raise ValueError("TfL API returned a empty response")
+    except requests.JSONDecodeError as e:
+        print(f"Invalid JSON response {e}")
+        raise
 
-for line in data: # Data validation, making sure we're getting the list correctly and there is no element missing.
-    if "id" not in line:
-          raise ValueError("A line record ID is missing")
-    if "name" not in line:
-          raise ValueError("A line record name is missing")
-    if "lineStatuses" not in line:
-        raise ValueError(f"{line['name']} is missing lineStatuses")
-    if not isinstance(line["lineStatuses"], list):
-        raise ValueError(f"{line['name']} lineStatuses must be a list")
+    for line in data: # Data validation, making sure we're getting the list correctly and there is no element missing.
+        if "id" not in line:
+            raise ValueError("A line record ID is missing")
+        if "name" not in line:
+            raise ValueError("A line record name is missing")
+        if "lineStatuses" not in line:
+            raise ValueError(f"{line['name']} is missing lineStatuses")
+        if not isinstance(line["lineStatuses"], list):
+            raise ValueError(f"{line['name']} lineStatuses must be a list")
+    return data
 
-
-def output():
+# TRANSFORM
+def output(data):
     records = []
 
     observe_date = datetime.now(timezone.utc)
@@ -70,7 +74,7 @@ def output():
             })
     return records
 
-
+# LOAD
 def save_records(records):
     os.makedirs(os.path.dirname(CSV_PATH), exist_ok=True)  # create the data/ folder if it doesn't exist yet
     file_is_new = not os.path.exists(CSV_PATH)
@@ -86,6 +90,10 @@ def save_records(records):
 
     print(f"Saved {len(records)} records to {CSV_PATH}")
 
+def main():
+    data = fetch_data()
+    records = output(data)
+    save_records(records)
 
-records = output() #records contain the original data, not the human readable version
-save_records(records)
+if __name__ == "__main__":
+    main()
